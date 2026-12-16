@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Dartzähler</title>
+<meta name="claude:search" content="Dartzähler für das Handy: Punktezähler für 301, 501 und 701 mit Double-Out und bis zu vier Spielern. Treffer werden auf der Dartscheibe angetippt oder per Handykamera erkannt, nachdem man die Scheibe kalibriert hat. Ähnlich wie Autodarts oder Scolia, aber als einfache Web-App.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f3ef;--fg:#1d1d1b;--card:#fff;--muted:#6d6b66;--acc:#2f8f4e;--line:#d9d7d0;--board:#161616;--s1:#1d1d1d;--s2:#efe3c4;--m1:#c8302b;--m2:#2f8f4e;--wire:#b9b9b9;--num:#eee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121211;--fg:#ecebe6;--card:#1d1d1b;--muted:#98968f;--line:#33322f}}
+:root[data-theme="dark"]{--bg:#121211;--fg:#ecebe6;--card:#1d1d1b;--muted:#98968f;--line:#33322f}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:560px;margin-inline:auto;padding:12px}
+h1{font-size:1.25rem;margin:4px 0 10px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+button,select{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;align-items:center}
+.tabs button{flex:1}
+#sb{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.pc{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:8px 10px}
+.pc.on{border-color:var(--acc)}
+.pc input{width:100%;border:0;background:none;color:var(--muted);font:inherit;padding:0}
+.rem{font-size:2.6rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.1}
+.dt{display:flex;gap:6px;margin-top:4px}.dt span{flex:1;text-align:center;background:var(--bg);border-radius:6px;padding:2px 0;font-variant-numeric:tabular-nums}
+#msg{min-height:1.4em;margin:8px 0;font-weight:600}
+svg{width:100%;height:auto;display:block;touch-action:manipulation}svg [data-s]{cursor:pointer}
+.cam{position:relative;background:#000;border-radius:12px;overflow:hidden}
+.cam video,.cam canvas{display:block;width:100%}.cam canvas{position:absolute;inset:0;height:100%}.cam #ph{position:static;height:auto}
+#cst{margin:8px 0;color:var(--muted);min-height:2.6em}
+#mini{font-weight:600;margin:6px 0}
+#pend{background:var(--card);border:2px solid var(--acc);border-radius:12px;padding:10px}
+[hidden]{display:none!important}
+label{display:inline-flex;gap:6px;align-items:center}
+</style></head><body>
+<h1>Dartzähler</h1>
+<div class="tabs"><button id="t1" class="on">Spiel</button><button id="t2">Kamera</button></div>
+
+<section id="p1">
+<details><summary>Spiel einstellen</summary><div class="row">
+<select id="mode"><option>301</option><option selected>501</option><option>701</option></select>
+<select id="np"><option value="1">1 Spieler</option><option value="2" selected>2 Spieler</option><option value="3">3 Spieler</option><option value="4">4 Spieler</option></select>
+<label><input type="checkbox" id="dbl" checked>Double-Out</label>
+<button class="p" id="ng">Neues Spiel</button></div></details>
+<div id="sb"></div><div id="msg"></div>
+<div id="board"></div>
+<div class="row"><button id="miss">Daneben</button><button id="undo">Letzten Dart zurück</button></div>
+</section>
+
+<section id="p2" hidden>
+<div class="cam"><video id="v" playsinline muted></video><canvas id="ph" hidden></canvas><canvas id="ov"></canvas></div>
+<div id="cst">Stelle das Handy fest vor die Scheibe und mache ein Foto der leeren Scheibe (oder starte die Live-Kamera).</div>
+<div id="mini"></div>
+<div id="pend" hidden><div id="pt"></div><div class="row"><button class="p" id="ok">Übernehmen</button><button id="no">Verwerfen</button></div></div>
+<div class="row"><button class="p" id="shot">Foto aufnehmen</button><input type="file" id="fi" accept="image/*" capture="environment" hidden><button id="cam">Live-Kamera</button><button id="cal">Kalibrieren</button><button id="rf">Referenz neu</button></div>
+<label><input type="checkbox" id="auto" checked>Automatisch erkennen (experimentell)</label>
+</section>
+
+<script>
+const $=s=>document.querySelector(s);
+const ORDER=[20,1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5];
+const P=(r,a)=>{a=a*Math.PI/180;return[r*Math.sin(a),-r*Math.cos(a)]};
+const f2=p=>p.map(v=>v.toFixed(2)).join(' ');
+const arc=(r1,r2,a1,a2)=>`M${f2(P(r2,a1))}A${r2} ${r2} 0 0 1 ${f2(P(r2,a2))}L${f2(P(r1,a2))}A${r1} ${r1} 0 0 0 ${f2(P(r1,a1))}Z`;
+const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+/* ---------- Scheibe ---------- */
+(function(){let s='<svg viewBox="-200 -200 400 400"><circle r="198" fill="var(--board)" data-s="0" data-m="1"/>';
+ORDER.forEach((n,i)=>{const a1=i*18-9,a2=a1+18,d=i%2==0,sc=d?'var(--s1)':'var(--s2)',mc=d?'var(--m1)':'var(--m2)';
+[[15.9,99,sc,1],[99,107,mc,3],[107,162,sc,1],[162,170,mc,2]].forEach(([r1,r2,c,m])=>s+=`<path d="${arc(r1,r2,a1,a2)}" fill="${c}" stroke="var(--wire)" stroke-width=".7" data-s="${n}" data-m="${m}"/>`);
+const[x,y]=P(184,i*18);s+=`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="var(--num)" font-size="14" font-weight="700" text-anchor="middle" dominant-baseline="central" pointer-events="none">${n}</text>`});
+s+='<circle r="15.9" fill="var(--m2)" stroke="var(--wire)" stroke-width=".7" data-s="25" data-m="1"/><circle r="6.35" fill="var(--m1)" stroke="var(--wire)" stroke-width=".7" data-s="25" data-m="2"/></svg>';
+$('#board').innerHTML=s})();
+$('#board').onclick=e=>{const t=e.target.closest('[data-s]');if(t)throwDart(+t.dataset.s,+t.dataset.m)};
+$('#miss').onclick=()=>throwDart(0,1);
+
+/* ---------- Spiellogik ---------- */
+let G=null,hist=[];
+const lbl=(s,m)=>s==0?'Miss':s==25?(m==2?'Bull':'25'):(m==3?'T':m==2?'D':'')+s;
+function newGame(){const n=+$('#np').value,st=+$('#mode').value;
+G={dbl:$('#dbl').checked,start:st,cur:0,darts:[],msg:'',win:-1,wait:false,pl:[...Array(n)].map((_,i)=>({n:'Spieler '+(i+1),rem:st}))};hist=[];render()}
+function endVisit(){G.cur=(G.cur+1)%G.pl.length;G.start=G.pl[G.cur].rem;G.darts=[];G.wait=true}
+function throwDart(s,m){if(!G||G.win>=0)return;hist.push(JSON.stringify(G));
+const p=G.pl[G.cur],nr=p.rem-s*m;G.msg='';G.darts.push(lbl(s,m));
+if(nr<0||(G.dbl&&nr==1)||(G.dbl&&nr==0&&m!=2)){p.rem=G.start;G.msg=p.n+': Überworfen, die Aufnahme zählt nicht.';endVisit()}
+else{p.rem=nr;if(nr==0){G.win=G.cur;G.msg=p.n+' gewinnt!'}else if(G.darts.length==3){G.msg='Nächster Spieler: '+G.pl[(G.cur+1)%G.pl.length].n;endVisit()}}
+render()}
+$('#undo').onclick=()=>{if(hist.length){G=JSON.parse(hist.pop());render()}};
+$('#ng').onclick=newGame;
+function render(){const p=G.pl[G.cur];
+$('#sb').innerHTML=G.pl.map((q,i)=>`<div class="pc${i==G.cur&&G.win<0?' on':''}"><input value="${esc(q.n)}" data-i="${i}" aria-label="Name"><div class="rem">${q.rem}</div>${i==G.cur?`<div class="dt">${[0,1,2].map(k=>`<span>${G.darts[k]||'–'}</span>`).join('')}</div>`:''}</div>`).join('');
+$('#msg').textContent=G.msg;
+$('#mini').textContent=G.win>=0?G.msg:`${p.n}: noch ${p.rem} · ${G.darts.join(' ')}${G.wait?' · Darts ziehen, dann „Referenz neu“ tippen':''}`}
+$('#sb').oninput=e=>{if(e.target.dataset.i)G.pl[e.target.dataset.i].n=e.target.value};
+
+/* ---------- Tabs ---------- */
+const tab=n=>{$('#p1').hidden=n!=1;$('#p2').hidden=n!=2;$('#t1').classList.toggle('on',n==1);$('#t2').classList.toggle('on',n==2)};
+$('#t1').onclick=()=>tab(1);$('#t2').onclick=()=>tab(2);
+
+/* ---------- Geometrie ---------- */
+function homog(s,d){const A=[];s.forEach(([x,y],i)=>{const[u,v]=d[i];A.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])});
+for(let i=0;i<8;i++){let p=i;for(let r=i+1;r<8;r++)if(Math.abs(A[r][i])>Math.abs(A[p][i]))p=r;[A[i],A[p]]=[A[p],A[i]];
+for(let r=0;r<8;r++)if(r!=i){const f=A[r][i]/A[i][i];for(let c=i;c<9;c++)A[r][c]-=f*A[i][c]}}
+return A.map((r,i)=>r[8]/r[i])}
+const ap=(h,x,y)=>{const w=h[6]*x+h[7]*y+1;return[(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w]};
+function score(u,v){const r=Math.hypot(u,v);if(r>170)return{s:0,m:1,l:'Miss'};
+let s,m;if(r<=6.35){s=25;m=2}else if(r<=15.9){s=25;m=1}else{const a=((Math.atan2(u,-v)*180/Math.PI)+360+9)%360;s=ORDER[Math.floor(a/18)];m=r>=162?2:(r>=99&&r<=107)?3:1}
+return{s,m,l:lbl(s,m)}}
+
+/* ---------- Kamera ---------- */
+const vid=$('#v'),ov=$('#ov'),cx=ov.getContext('2d'),sm=document.createElement('canvas'),sx=sm.getContext('2d',{willReadFrequently:true});
+let S=vid;const ph=$('#ph'),SW=()=>S.videoWidth||S.width,SH=()=>S.videoHeight||S.height;
+function setSize(){if(ov.width!=SW()||ov.height!=SH()){ov.width=SW();ov.height=SH();H=Hi=ref=null;pts=[]}sm.width=320;sm.height=Math.round(320*SH()/SW())}
+let H=null,Hi=null,pts=[],calib=false,ref=null,pend=null,stable=0,prevN=0,timer=null;
+const LAB=['Punkt 1: Außenkante des Double-Rings zwischen 20 und 1 (oben)','Punkt 2: Außenkante zwischen 6 und 10 (rechts)','Punkt 3: Außenkante zwischen 3 und 19 (unten)','Punkt 4: Außenkante zwischen 11 und 14 (links)'];
+const st=t=>$('#cst').textContent=t;
+$('#cam').onclick=async()=>{try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
+S=vid;vid.hidden=false;ph.hidden=true;vid.srcObject=s;await vid.play();setSize();
+st('Kamera läuft. Tippe „Kalibrieren“.');clearInterval(timer);timer=setInterval(tick,400)}
+catch(e){st('Live-Kamera blockiert ('+e.name+'). Nutze stattdessen „Foto aufnehmen“.')}};
+$('#cal').onclick=()=>{if(!SW())return st('Mache zuerst ein Foto oder starte die Live-Kamera.');pts=[];H=Hi=null;calib=true;st(LAB[0]);drawOv()};
+ov.onclick=e=>{if(!calib)return;const r=ov.getBoundingClientRect();pts.push([(e.clientX-r.left)*ov.width/r.width,(e.clientY-r.top)*ov.height/r.height]);
+if(pts.length<4)st(LAB[pts.length]);else{calib=false;const d=[9,99,189,279].map(a=>P(170,a));H=homog(pts,d);Hi=homog(d,pts);
+st('Kalibriert. Liegt das grüne Gitter auf der Scheibe? Dann entferne alle Darts und tippe „Referenz neu“.')}drawOv()};
+$('#rf').onclick=()=>{if(!SW())return;ref=grab();G.wait=false;pend=null;$('#pend').hidden=true;stable=0;render();if(H)st('Referenz gespeichert. Wirf einen Dart.')};
+const grab=()=>{sx.drawImage(S,0,0,sm.width,sm.height);const d=sx.getImageData(0,0,sm.width,sm.height).data,g=new Uint8Array(d.length/4);for(let i=0;i<g.length;i++)g[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;return g};
+function drawOv(){cx.clearRect(0,0,ov.width,ov.height);cx.lineWidth=2;cx.strokeStyle=cx.fillStyle='#3be07a';cx.font='bold 24px sans-serif';
+pts.forEach((p,i)=>{cx.beginPath();cx.arc(p[0],p[1],8,0,7);cx.fill();cx.fillText(i+1,p[0]+12,p[1]-8)});
+if(Hi){[170,162,107,99,15.9,6.35].forEach(r=>{cx.beginPath();for(let a=0;a<=360;a+=5){const q=ap(Hi,...P(r,a));a?cx.lineTo(...q):cx.moveTo(...q)}cx.stroke()});
+cx.beginPath();for(let i=0;i<20;i++){cx.moveTo(...ap(Hi,...P(15.9,i*18-9)));cx.lineTo(...ap(Hi,...P(170,i*18-9)))}cx.stroke()}
+if(pend){cx.strokeStyle='#ff4d4d';cx.beginPath();cx.arc(pend.x,pend.y,14,0,7);cx.stroke()}}
+function tick(){drawOv();if(!H||!ref||pend||!G||G.wait||G.win>=0||!$('#auto').checked||!SW())return;
+const g=grab(),w=sm.width,k=SW()/w,m=new Uint8Array(g.length);let n=0,dm=0;for(let i=0;i<g.length;i++)dm+=g[i]-ref[i];dm/=g.length;
+for(let i=0;i<g.length;i++)if(Math.abs(g[i]-ref[i]-dm)>40){const[u,v]=ap(H,(i%w)*k,((i/w)|0)*k);if(u*u+v*v<185*185){m[i]=1;n++}}
+if(n<40||n>3000){stable=0;prevN=n;return}
+if(Math.abs(n-prevN)<.15*n)stable++;else stable=0;prevN=n;if(stable<3)return;
+let best=[];const seen=new Uint8Array(m.length);
+for(let i=0;i<m.length;i++)if(m[i]&&!seen[i]){const c=[],q=[i];seen[i]=1;while(q.length){const j=q.pop(),x=j%w;c.push(j);[x>0?j-1:-1,x<w-1?j+1:-1,j-w,j+w].forEach(t=>{if(t>=0&&t<m.length&&m[t]&&!seen[t]){seen[t]=1;q.push(t)}})}if(c.length>best.length)best=c}
+let tp=null,bd=1e9;best.forEach(j=>{const x=(j%w)*k,y=((j/w)|0)*k,[u,v]=ap(H,x,y),d=u*u+v*v;if(d<bd){bd=d;tp={x,y,u,v}}});
+const sc=score(tp.u,tp.v);pend={...sc,x:tp.x,y:tp.y,g};$('#pt').textContent=`Erkannt: ${sc.l} (${sc.s*sc.m} Punkte). Stimmt das?`;$('#pend').hidden=false;drawOv()}
+$('#ok').onclick=()=>{if(!pend)return;throwDart(pend.s,pend.m);ref=pend.g;pend=null;stable=0;$('#pend').hidden=true;drawOv()};
+$('#no').onclick=()=>{if(!pend)return;ref=pend.g;pend=null;stable=0;$('#pend').hidden=true;st('Verworfen. Tippe den Treffer auf der Scheibe im Tab „Spiel“ an.');drawOv()};
+$('#shot').onclick=()=>$('#fi').click();
+$('#fi').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+try{const b=await createImageBitmap(f),sc=Math.min(1,1280/b.width);ph.width=Math.round(b.width*sc);ph.height=Math.round(b.height*sc);ph.getContext('2d').drawImage(b,0,0,ph.width,ph.height);
+vid.hidden=true;ph.hidden=false;S=ph;setSize();clearInterval(timer);timer=setInterval(tick,400);stable=0;drawOv();
+st(H?(ref?'Foto geladen, suche Dart …':'Foto geladen. Tippe „Referenz neu“ (nur ohne Darts).'):'Foto geladen. Tippe „Kalibrieren“.');
+setTimeout(()=>{if(!pend&&H&&ref&&!G.wait)st('Kein Dart erkannt. Tippe den Treffer im Tab „Spiel“ an.')},2500)}
+catch(err){st('Foto konnte nicht geladen werden.')}};
+newGame();
+</script></body></html>
